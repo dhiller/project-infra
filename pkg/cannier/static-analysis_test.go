@@ -75,7 +75,7 @@ var _ = Describe("static analysis", func() {
 		})
 
 		It("counts no assertions on nodes without gomega calls", func() {
-			funcDecl, err := parseFuncBody(`func f() {
+			funcDecl, _, err := parseFuncBody(`func f() {
 				fmt.Println("Expect")
 			}`)
 			Expect(err).ToNot(HaveOccurred())
@@ -83,20 +83,40 @@ var _ = Describe("static analysis", func() {
 		})
 
 		It("counts no assertions on dotted calls that look like gomega", func() {
-			funcDecl, err := parseFuncBody(`func f() {
+			funcDecl, _, err := parseFuncBody(`func f() {
 				lib.Expect(1)
 			}`)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(countAssertions(funcDecl)).To(BeEquivalentTo(0))
 		})
 
+		It("counts the lines of code the test node spans", func() {
+			Expect(countLinesOfCode(test.Test(), test.FileSet())).To(BeEquivalentTo(21))
+		})
+
+		It("counts a single line of code for a single line node", func() {
+			funcDecl, fileSet, err := parseFuncBody(`func f() { x := 1; _ = x }`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(countLinesOfCode(funcDecl.Body, fileSet)).To(BeEquivalentTo(1))
+		})
+
+		It("counts every line of a multi line node", func() {
+			funcDecl, fileSet, err := parseFuncBody(`func f() {
+	x := 1
+	_ = x
+}`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(countLinesOfCode(funcDecl.Body, fileSet)).To(BeEquivalentTo(4))
+		})
+
 	})
 })
 
-func parseFuncBody(source string) (*ast.FuncDecl, error) {
-	file, err := parser.ParseFile(token.NewFileSet(), "test.go", "package test\n"+source, 0)
+func parseFuncBody(source string) (*ast.FuncDecl, *token.FileSet, error) {
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(fileSet, "test.go", "package test\n"+source, 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return file.Decls[0].(*ast.FuncDecl), nil
+	return file.Decls[0].(*ast.FuncDecl), fileSet, nil
 }

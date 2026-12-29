@@ -21,6 +21,7 @@ package cannier
 
 import (
 	"go/ast"
+	"go/token"
 	"regexp"
 	"strings"
 
@@ -44,8 +45,7 @@ func getStaticAnalysisExtractors(test *ginkgo.SourceTestDescriptor) ([]featureEx
 			return nil
 		},
 		func(featureSet *FeatureSet) error {
-			// TODO: LOC for test func only
-			featureSet.TestLinesOfCode = countLinesOfCode(test.FileCode())
+			featureSet.TestLinesOfCode = countLinesOfCode(test.Test(), test.FileSet())
 			return nil
 		},
 		func(featureSet *FeatureSet) error {
@@ -178,10 +178,15 @@ func calculateHalsteadVolume(code string) float64 {
 	return float64(N) * (float64(n) / float64(n1+n2))
 }
 
-// countLinesOfCode counts the total number of lines in the code.
-// TODO: count lines of test func instead of file
-func countLinesOfCode(code string) int {
-	return len(strings.Split(code, "\n"))
+// countLinesOfCode counts the number of source lines the given node spans, from
+// the line the node starts on to the line the node ends on. Passing the test
+// node of a ginkgo test yields the lines of code of that test case only, shared
+// container code like BeforeEach blocks is not part of the node and therefore
+// not counted.
+func countLinesOfCode(node ast.Node, fileSet *token.FileSet) int {
+	startLine := fileSet.Position(node.Pos()).Line
+	endLine := fileSet.Position(node.End()).Line
+	return endLine - startLine + 1
 }
 
 // unique returns a unique slice of strings.
