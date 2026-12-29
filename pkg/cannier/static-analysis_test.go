@@ -23,6 +23,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -129,6 +130,53 @@ import (
 			file, err := parser.ParseFile(token.NewFileSet(), "test.go", `package test`, 0)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(countExternalModules(file)).To(BeEquivalentTo(0))
+		})
+
+		It("calculates zero halstead volume for empty code", func() {
+			funcDecl, _, err := parseFuncBody(`func f() {}`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(calculateHalsteadVolume(funcDecl.Body)).To(BeEquivalentTo(0))
+		})
+
+		It("calculates the halstead volume from operators and operands", func() {
+			// operators: :=, +, return (3 distinct, 4 occurrences)
+			// operands: x, 1, y, 2 (4 distinct, 6 occurrences)
+			// volume: (4 + 6) * log2(3 + 4)
+			funcDecl, _, err := parseFuncBody(`func f() {
+	x := 1
+	y := x + 2
+	return y
+}`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(calculateHalsteadVolume(funcDecl.Body)).To(BeNumerically("~", 10*math.Log2(7), 0.001))
+		})
+
+		It("counts function names as operators and their arguments as operands", func() {
+			// operators: g, Expect, To, BeNil (4 distinct, 4 occurrences)
+			// operands: x (1 distinct, 1 occurrence)
+			// volume: 5 * log2(5)
+			funcDecl, _, err := parseFuncBody(`func f() {
+	g(Expect(x).To(BeNil()))
+}`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(calculateHalsteadVolume(funcDecl.Body)).To(BeNumerically("~", 5*math.Log2(5), 0.001))
+		})
+
+		It("counts repeated operators and operands once for the vocabulary", func() {
+			// operators: :=, =, + (3 distinct, 5 occurrences)
+			// operands: x, 1, 2 (3 distinct, 8 occurrences)
+			// volume: (5 + 8) * log2(3 + 3)
+			funcDecl, _, err := parseFuncBody(`func f() {
+	x := 1
+	x = x + x
+	x = x + 2
+}`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(calculateHalsteadVolume(funcDecl.Body)).To(BeNumerically("~", 13*math.Log2(6), 0.001))
+		})
+
+		It("calculates a halstead volume greater zero on the test node", func() {
+			Expect(calculateHalsteadVolume(test.Test())).To(BeNumerically(">", 0))
 		})
 
 	})

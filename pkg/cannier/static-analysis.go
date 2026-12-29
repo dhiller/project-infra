@@ -22,7 +22,7 @@ package cannier
 import (
 	"go/ast"
 	"go/token"
-	"regexp"
+	"math"
 	"strings"
 
 	"kubevirt.io/project-infra/pkg/ginkgo"
@@ -49,7 +49,7 @@ func getStaticAnalysisExtractors(test *ginkgo.SourceTestDescriptor) ([]featureEx
 			return nil
 		},
 		func(featureSet *FeatureSet) error {
-			featureSet.HalsteadVolume = calculateHalsteadVolume(test.FileCode())
+			featureSet.HalsteadVolume = calculateHalsteadVolume(test.Test())
 			return nil
 		},
 		calculateMaintainability,
@@ -173,20 +173,159 @@ func isExternalModule(importPath string) bool {
 	return strings.Contains(firstSegment, ".")
 }
 
-// calculateHalsteadVolume calculates Halstead volume
-// TODO: stubbed with a simple formula
-func calculateHalsteadVolume(code string) float64 {
-	// Simple example using unique operators and operands
-	operators := regexp.MustCompile(`[+\-*/%=&|<>!]`).FindAllString(code, -1)
-	operands := regexp.MustCompile(`\b\w+\b`).FindAllString(code, -1)
-	n1 := len(operators)
-	n2 := len(operands)
-	N := n1 + n2
-	n := len(unique(operators)) + len(unique(operands))
-	if n == 0 {
+// calculateHalsteadVolume calculates the Halstead volume of the code of the
+// given node as V = N * log2(n), where N is the total number of operator and
+// operand occurrences and n the number of distinct operators and operands.
+//
+// Operators are the binary, unary, assignment and increment operators, the
+// keywords that control the program flow (if, for, range, switch, case,
+// select, go, defer, return, break, continue, fallthrough, goto, func, chan,
+// map, struct, interface, var, const, type), the ... operator and the name of
+// every called function. Operands are identifiers and literals; identifiers
+// serving as call operators are not counted as operands. Punctuation like
+// brackets, commas, colons and dots is not counted.
+func calculateHalsteadVolume(node ast.Node) float64 {
+	operators, operands := halsteadOperatorsAndOperands(node)
+	length := 0
+	for _, count := range operators {
+		length += count
+	}
+	for _, count := range operands {
+		length += count
+	}
+	vocabulary := len(operators) + len(operands)
+	if vocabulary == 0 {
 		return 0
 	}
-	return float64(N) * (float64(n) / float64(n1+n2))
+	return float64(length) * math.Log2(float64(vocabulary))
+}
+
+// halsteadOperatorsAndOperands counts the operator and operand occurrences in
+// the code of the given node, keyed by operator respective operand name.
+func halsteadOperatorsAndOperands(node ast.Node) (operators map[string]int, operands map[string]int) {
+	calleePositions := callCalleePositions(node)
+	return countHalsteadOperators(node), countHalsteadOperands(node, calleePositions)
+}
+
+// callCalleePositions returns the positions of the identifiers that serve as
+// call operators, so that they are not counted as operands as well.
+func callCalleePositions(node ast.Node) map[token.Pos]bool {
+	calleePositions := make(map[token.Pos]bool)
+	ast.Inspect(node, func(n ast.Node) bool {
+		callExpr, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		switch fun := callExpr.Fun.(type) {
+		case *ast.Ident:
+			calleePositions[fun.Pos()] = true
+		case *ast.SelectorExpr:
+			calleePositions[fun.Sel.Pos()] = true
+		}
+		return true
+	})
+	return calleePositions
+}
+
+// countHalsteadOperators counts the operator occurrences in the code of the
+// given node, keyed by operator name.
+func countHalsteadOperators(node ast.Node) map[string]int {
+	operators := make(map[string]int)
+	ast.Inspect(node, func(n ast.Node) bool {
+		switch expr := n.(type) {
+		case *ast.BinaryExpr:
+			operators[expr.Op.String()]++
+		case *ast.UnaryExpr:
+			operators[expr.Op.String()]++
+		case *ast.StarExpr:
+			operators["*"]++
+		case *ast.IncDecStmt:
+			operators[expr.Tok.String()]++
+		case *ast.AssignStmt:
+			operators[expr.Tok.String()]++
+		case *ast.IfStmt:
+			operators["if"]++
+		case *ast.ForStmt:
+			operators["for"]++
+		case *ast.RangeStmt:
+			operators["for"]++
+			operators["range"]++
+			if expr.Key != nil {
+				operators[expr.Tok.String()]++
+			}
+		case *ast.SwitchStmt:
+			operators["switch"]++
+		case *ast.TypeSwitchStmt:
+			operators["switch"]++
+		case *ast.CaseClause:
+			operators["case"]++
+		case *ast.SelectStmt:
+			operators["select"]++
+		case *ast.CommClause:
+			operators["case"]++
+		case *ast.GoStmt:
+			operators["go"]++
+		case *ast.DeferStmt:
+			operators["defer"]++
+		case *ast.ReturnStmt:
+			operators["return"]++
+		case *ast.BranchStmt:
+			operators[expr.Tok.String()]++
+		case *ast.SendStmt:
+			operators["<-"]++
+		case *ast.FuncType:
+			operators["func"]++
+		case *ast.ChanType:
+			operators["chan"]++
+		case *ast.MapType:
+			operators["map"]++
+		case *ast.StructType:
+			operators["struct"]++
+		case *ast.InterfaceType:
+			operators["interface"]++
+		case *ast.GenDecl:
+			operators[expr.Tok.String()]++
+		case *ast.Ellipsis:
+			operators["..."]++
+		case *ast.CallExpr:
+			operators[callOperatorName(expr.Fun)]++
+		}
+		return true
+	})
+	return operators
+}
+
+// countHalsteadOperands counts the operand occurrences in the code of the
+// given node, keyed by operand name. Identifiers at the given callee positions
+// are skipped, they count as call operators.
+func countHalsteadOperands(node ast.Node, calleePositions map[token.Pos]bool) map[string]int {
+	operands := make(map[string]int)
+	ast.Inspect(node, func(n ast.Node) bool {
+		switch expr := n.(type) {
+		case *ast.Ident:
+			if !calleePositions[expr.Pos()] {
+				operands[expr.Name]++
+			}
+		case *ast.BasicLit:
+			operands[expr.Value]++
+		}
+		return true
+	})
+	return operands
+}
+
+// callOperatorName returns the Halstead operator name for the callee of a call
+// expression: the function name for plain and selector calls, "call" for
+// anything else.
+func callOperatorName(fun ast.Expr) string {
+	switch callee := fun.(type) {
+	case *ast.Ident:
+		return callee.Name
+	case *ast.SelectorExpr:
+		return callee.Sel.Name
+	default:
+		return "call"
+	}
 }
 
 // countLinesOfCode counts the number of source lines the given node spans, from
@@ -198,17 +337,4 @@ func countLinesOfCode(node ast.Node, fileSet *token.FileSet) int {
 	startLine := fileSet.Position(node.Pos()).Line
 	endLine := fileSet.Position(node.End()).Line
 	return endLine - startLine + 1
-}
-
-// unique returns a unique slice of strings.
-func unique(input []string) []string {
-	keys := make(map[string]bool)
-	list := []string{}
-	for _, entry := range input {
-		if _, value := keys[entry]; !value {
-			keys[entry] = true
-			list = append(list, entry)
-		}
-	}
-	return list
 }
