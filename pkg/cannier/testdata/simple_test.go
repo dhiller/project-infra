@@ -37,6 +37,24 @@ var _ = Describe("simple", func() {
 
 		It("does not return an error", func() {
 			Expect(DoesSomething()).To(BeNil())
+			Expect(DoesSomething()).ToNot(HaveOccurred())
+			ExpectWithOffset(1, DoesSomething()).Should(Succeed())
+			Ω(DoesSomething()).Should(BeNil())
+			Eventually(func() error {
+				return DoesSomething()
+			}).WithTimeout(1).Should(Succeed())
+			Consistently(DoesSomething).Should(BeNil())
+
+			if DoesSomething() != nil {
+				for i := 0; i < 3; i++ {
+					Expect(i).To(BeNumerically("<", 3))
+				}
+			}
+
+			innerHelper := func() {
+				Expect(DoesSomething()).To(BeNil())
+			}
+			innerHelper()
 		})
 
 	})

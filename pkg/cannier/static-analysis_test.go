@@ -27,6 +27,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+
+	"kubevirt.io/project-infra/pkg/ginkgo"
 )
 
 func TestStaticAnalysis(t *testing.T) {
@@ -57,4 +59,44 @@ var _ = Describe("static analysis", func() {
 		})
 
 	})
+
+	When("assertions are counted on a ginkgo test", func() {
+
+		var test *ginkgo.SourceTestDescriptor
+
+		BeforeEach(func() {
+			var err error
+			test, err = ginkgo.NewTestDescriptorForName("simple does something is executed does not return an error", "testdata/simple_test.go")
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("counts every gomega assertion entry point exactly once", func() {
+			Expect(countAssertions(test.Test())).To(BeEquivalentTo(8))
+		})
+
+		It("counts no assertions on nodes without gomega calls", func() {
+			funcDecl, err := parseFuncBody(`func f() {
+				fmt.Println("Expect")
+			}`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(countAssertions(funcDecl)).To(BeEquivalentTo(0))
+		})
+
+		It("counts no assertions on dotted calls that look like gomega", func() {
+			funcDecl, err := parseFuncBody(`func f() {
+				lib.Expect(1)
+			}`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(countAssertions(funcDecl)).To(BeEquivalentTo(0))
+		})
+
+	})
 })
+
+func parseFuncBody(source string) (*ast.FuncDecl, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), "test.go", "package test\n"+source, 0)
+	if err != nil {
+		return nil, err
+	}
+	return file.Decls[0].(*ast.FuncDecl), nil
+}

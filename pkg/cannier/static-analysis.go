@@ -32,8 +32,7 @@ func getStaticAnalysisExtractors(test *ginkgo.SourceTestDescriptor) ([]featureEx
 	return []featureExtractor{
 		func(featureSet *FeatureSet) error { featureSet.ASTDepth = calculateASTDepth(test.Test()); return nil },
 		func(featureSet *FeatureSet) error {
-			// TODO: use test node
-			featureSet.Assertions = countAssertions(test.FileCode())
+			featureSet.Assertions = countAssertions(test.Test())
 			return nil
 		},
 		func(featureSet *FeatureSet) error {
@@ -96,11 +95,43 @@ func calculateASTDepth(node ast.Node) int {
 	return visitor.maxDepthCapture.maxDepth
 }
 
-// countAssertions counts the number of assertion statements.
-// TODO: add Ginkgo stuff
-func countAssertions(code string) int {
-	assertionRegex := regexp.MustCompile(`\b(require|assert)\.`)
-	return len(assertionRegex.FindAllString(code, -1))
+// gomegaAssertionFunctions holds the gomega functions that start an assertion
+// chain. The kubevirt e2e tests dot-import gomega, so these functions appear
+// as plain identifiers in the test code.
+var gomegaAssertionFunctions = map[string]bool{
+	"Expect":                 true,
+	"ExpectWithOffset":       true,
+	"Eventually":             true,
+	"EventuallyWithOffset":   true,
+	"Consistently":           true,
+	"ConsistentlyWithOffset": true,
+	"Ω":                      true,
+}
+
+// countAssertions counts the number of gomega assertion statements in the code
+// of the given test node: every call to a gomega assertion entry point
+// (Expect, ExpectWithOffset, Eventually, EventuallyWithOffset, Consistently,
+// ConsistentlyWithOffset, Ω) counts as one assertion, no matter how many
+// matchers are chained to it. Assertions in helpers outside the test node are
+// deliberately not counted, mirroring the per-test-case view of the CANNIER
+// paper.
+func countAssertions(node ast.Node) int {
+	count := 0
+	ast.Inspect(node, func(n ast.Node) bool {
+		callExpr, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		ident, ok := callExpr.Fun.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		if gomegaAssertionFunctions[ident.Name] {
+			count++
+		}
+		return true
+	})
+	return count
 }
 
 // calculateCyclomaticComplexity calculates cyclomatic complexity.
