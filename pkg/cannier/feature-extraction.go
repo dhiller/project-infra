@@ -21,7 +21,6 @@ package cannier
 
 import (
 	"fmt"
-	"time"
 
 	"kubevirt.io/project-infra/pkg/ginkgo"
 )
@@ -35,21 +34,13 @@ func ExtractFeatures(test *ginkgo.SourceTestDescriptor) (*FeatureSet, error) {
 		return nil, fmt.Errorf("no test descriptor given")
 	}
 
-	startTime := time.Now()
-
 	extractors, err := getStaticAnalysisExtractors(test)
 	if err != nil {
 		return featureSet, err
 	}
 
-	extractors = append(extractors, getMonitoringExtractors(startTime)...)
+	extractors = append(extractors, getMonitoringExtractors()...)
 	extractors = append(extractors, getCoverageExtractors(test)...)
-
-	// TODO: initialize process monitoring
-
-	// TODO: run the test
-
-	// TODO: stop process monitoring
 
 	for _, extract := range extractors {
 		err = extract(featureSet)

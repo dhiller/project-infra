@@ -21,14 +21,16 @@ package cannier
 
 import "kubevirt.io/project-infra/pkg/ginkgo"
 
-// TODO: evaluate whether that is feasible with a reasonable amount of work, would need remote instrumentation
-
-var (
-	coverageExtractors = []featureExtractor{
-		func(featureSet *FeatureSet) error {
-			featureSet.CoveredChanges = 0
-			return nil
-		},
+// getCoverageExtractors returns the extractors for the coverage features.
+//
+// The coverage features are dropped for v1: CoveredLines and
+// SourceCoveredLines would require coverage instrumentation of the test
+// execution in the cluster, and CoveredChanges would additionally need
+// git log -L over the covered lines, which is expensive. All three stay zero,
+// Boruta feature selection drops features that carry no signal anyway. The
+// decision is recorded in robots/cannier/PLAN.md.
+func getCoverageExtractors(test *ginkgo.SourceTestDescriptor) []featureExtractor {
+	return []featureExtractor{
 		func(featureSet *FeatureSet) error {
 			featureSet.CoveredLines = 0
 			return nil
@@ -37,9 +39,9 @@ var (
 			featureSet.SourceCoveredLines = 0
 			return nil
 		},
+		func(featureSet *FeatureSet) error {
+			featureSet.CoveredChanges = 0
+			return nil
+		},
 	}
-)
-
-func getCoverageExtractors(test *ginkgo.SourceTestDescriptor) []featureExtractor {
-	return coverageExtractors
 }

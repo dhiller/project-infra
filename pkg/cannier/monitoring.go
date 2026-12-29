@@ -19,57 +19,51 @@
 
 package cannier
 
-import (
-	"runtime"
-	"time"
-)
-
-func getMonitoringExtractors(startTime time.Time) []featureExtractor {
-	monitoringExtractors := []featureExtractor{
+// getMonitoringExtractors returns the extractors for the dynamic features.
+//
+// The dynamic features describe the behavior of a test during an actual test
+// execution, but feature extraction only looks at the test source and never
+// runs the test, so they all stay zero at extraction time:
+//
+//   - RunTime, the elapsed time of a test case execution, is not part of the
+//     per-test-results CSVs (they only carry pass and fail per build), it
+//     will get derived from the junit XML of the builds during dataset
+//     generation and filled into the feature vector there.
+//   - ReadCount, WriteCount, WaitTime, ContextSwitches, MaxThreads,
+//     MaxChildren and MaxMemory would require running the test with OS level
+//     instrumentation. They stay zero, Boruta feature selection drops
+//     features that carry no signal.
+//
+// The decision is recorded in robots/cannier/PLAN.md.
+func getMonitoringExtractors() []featureExtractor {
+	return []featureExtractor{
 		func(featureSet *FeatureSet) error {
-			featureSet.ReadCount, featureSet.WriteCount = getMonitoredFileSystemActivity()
+			featureSet.ReadCount, featureSet.WriteCount = 0, 0
 			return nil
 		},
 		func(featureSet *FeatureSet) error {
-			featureSet.MaxMemory = getPeakMemoryUsage()
+			featureSet.RunTime = 0
 			return nil
 		},
 		func(featureSet *FeatureSet) error {
-			featureSet.ContextSwitches = monitorContextSwitches()
+			featureSet.WaitTime = 0
 			return nil
 		},
 		func(featureSet *FeatureSet) error {
-			featureSet.RunTime = time.Since(startTime).Seconds()
+			featureSet.ContextSwitches = 0
 			return nil
 		},
 		func(featureSet *FeatureSet) error {
-			monitorIOWaitTime(featureSet)
+			featureSet.MaxThreads = 0
+			return nil
+		},
+		func(featureSet *FeatureSet) error {
+			featureSet.MaxChildren = 0
+			return nil
+		},
+		func(featureSet *FeatureSet) error {
+			featureSet.MaxMemory = 0
 			return nil
 		},
 	}
-	return monitoringExtractors
-}
-
-// TODO: stubbed
-func monitorIOWaitTime(featureSet *FeatureSet) {
-	featureSet.WaitTime = 0
-}
-
-// TODO: stubbed
-func getMonitoredFileSystemActivity() (int, int) {
-	// Use tools like `strace` for real monitoring
-	return 0, 0
-}
-
-// TODO: stubbed
-func getPeakMemoryUsage() int {
-	var memStats runtime.MemStats
-	runtime.ReadMemStats(&memStats)
-	return int(memStats.Alloc / 1024) // In KB
-}
-
-// TODO: stubbed
-func monitorContextSwitches() int {
-	// Use tools like `/proc/[pid]/status` for real monitoring
-	return 0
 }
