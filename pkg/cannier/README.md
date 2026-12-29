@@ -25,4 +25,46 @@ Implementation of a feature set extraction as described in the [CANNIER] paper.
 | 17     | Test Lines of Code    | Number of lines in the test case code [57, 59].                                   |
 | 18     | Maintainability       | A measure of how easy the test case code is to support and modify [19, 71].       |
 
+## Implementation
+
+The static analysis features (12, 13, 14, 15, 16, 17, 18) are computed on the
+AST node of the `It` block that `pkg/ginkgo.SourceTestDescriptor.Test()`
+resolves, so every feature describes the test case only, not the whole test
+file. Shared container code like `BeforeEach` blocks is deliberately not part
+of the values.
+
+* **Assertions** counts the calls to a gomega assertion entry point
+  (`Expect`, `ExpectWithOffset`, `Eventually`, `EventuallyWithOffset`,
+  `Consistently`, `ConsistentlyWithOffset` and the `Ω` alias); every assertion
+  chain counts exactly once, no matter how many matchers are chained to it.
+* **AST Depth** is the maximum nesting depth of the AST of the test node.
+* **Cyclomatic Complexity** is one plus the number of decision points, following
+  the definition of gocyclo: `if`, `for` and `range` statements, `case` clauses
+  (including those of a `select` statement) and the boolean operators `&&` and
+  `||`. The `switch` statement itself does not count, only its cases do.
+* **Test Lines of Code** is the number of source lines the test node spans.
+* **External Modules** counts the imports of the test file that do not belong
+  to the Go standard library, that is the import paths whose first segment
+  contains a dot. Go scopes imports to the file, so the file's imports are the
+  closest analog of the modules the test case uses.
+* **Halstead Volume** is `V = N * log2(n)` with `N` the total number of
+  operator and operand occurrences and `n` the number of distinct operators and
+  operands. Operators are the binary, unary, assignment and increment
+  operators, the control flow keywords (`if`, `for`, `range`, `switch`, `case`,
+  `select`, `go`, `defer`, `return`, `break`, `continue`, `fallthrough`,
+  `goto`, `func`, `chan`, `map`, `struct`, `interface`, `var`, `const`,
+  `type`), the `...` operator and the name of every called function. Operands
+  are identifiers and literals; identifiers serving as call operators are not
+  counted as operands. Punctuation like brackets, commas, colons and dots is
+  not counted.
+* **Maintainability** is the classic SEI maintainability index without the
+  comment term, `MI = 171 - 5.2*ln(V) - 0.23*CC - 16.2*ln(LOC)`, over the
+  Halstead volume, cyclomatic complexity and lines of code of the test node,
+  scaled to the range 0 to 100 and clamped at 0.
+
+The dynamic features (1, 2, 3, 4, 5, 9, 10, 11) and the coverage features (6,
+7, 8) stay zero at extraction time: extraction never runs the test. The
+decisions where their real values come from are recorded in
+[robots/cannier/PLAN.md](../../robots/cannier/PLAN.md).
+
 [CANNIER]: https://www.gregorykapfhammer.com/download/research/papers/key/Parry2023-paper.pdf

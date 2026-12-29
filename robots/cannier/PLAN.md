@@ -36,19 +36,28 @@ Acceptance criteria (verbatim from the epic):
 | Feature set generation skeleton | [CNV-54575](https://redhat.atlassian.net/browse/CNV-54575), [CNV-55539](https://redhat.atlassian.net/browse/CNV-55539) | closed, code lives on this branch |
 | Identify the actually changed tests | [CNV-54580](https://redhat.atlassian.net/browse/CNV-54580) | closed, merged upstream as `robots/ginkgo-tests` ([PR #4463](https://github.com/kubevirt/project-infra/pull/4463)) |
 | Rebase extract-changed-tests on ginkgo dry-run | [CNV-70520](https://redhat.atlassian.net/browse/CNV-70520), [CNV-71437](https://redhat.atlassian.net/browse/CNV-71437) | closed ([PR #4463](https://github.com/kubevirt/project-infra/pull/4463)) |
-| Finish the feature set implementation | [CNV-57883](https://redhat.atlassian.net/browse/CNV-57883) | open |
+| Finish the feature set implementation | [CNV-57883](https://redhat.atlassian.net/browse/CNV-57883) | open, implementation done on this branch |
 | Create the model from the feature sets | [CNV-54576](https://redhat.atlassian.net/browse/CNV-54576) | open |
 | Deploy the model into the cluster | [CNV-54577](https://redhat.atlassian.net/browse/CNV-54577) | open |
 | Make rerun boundaries configurable | [CNV-54579](https://redhat.atlassian.net/browse/CNV-54579) | open |
 | FOSDEM 2025 talk | [CNV-54583](https://redhat.atlassian.net/browse/CNV-54583) | closed |
 
-## Current state (2026-12-29, after Phase 0)
+## Current state (2026-12-29, after Phase 1)
 
 Working:
 
 - `pkg/cannier` – `FeatureSet` with the 18 features from the paper's Table 1,
-  extraction pipeline (`ExtractFeatures`), static analysis extractors
-  (ASTDepth, CyclomaticComplexity, ExternalModules work)
+  extraction pipeline (`ExtractFeatures`), all static analysis extractors
+  implemented on the AST node of the `It` block
+- Assertions count gomega assertion entry points (`Expect`, `Eventually`,
+  `Consistently`, `Ω`, the `WithOffset` variants), one per assertion chain
+- `CyclomaticComplexity` follows the gocyclo decision-point definition,
+  `HalsteadVolume` is the standard `N * log2(n)` over a documented Go
+  operator/operand mapping, `Maintainability` is the classic SEI formula
+- `TestLinesOfCode`, `ASTDepth`, `Assertions`, `CyclomaticComplexity`,
+  `HalsteadVolume` and `Maintainability` are computed on the test node only
+- `ExternalModules` counts the non-standard-library imports of the test file
+  (Go scopes imports to the file)
 - `robots/cannier` – CLI with `extract features`, `generate classes`,
   `generate model`, `host model`
 - `generate classes` labels tests from per-test-results CSVs on GCS:
@@ -58,18 +67,17 @@ Working:
 - `host model` serves `POST /` (feature set → class votes) and `GET /stats`
 - `images/cannier/Containerfile` builds the CLI image
 - `pkg/ginkgo/test-descriptor.go` resolves a ginkgo test to its AST node via
-  the ginkgo outline (dry-run)
+  the ginkgo outline (dry-run) and exposes the `token.FileSet` for
+  position-based metrics
+- Every extractor is unit tested in `pkg/cannier`, the fixture testdata covers
+  the gomega patterns of the kubevirt e2e tests
 
-Mocked or stubbed (the actual gap, `pkg/cannier`):
+Deliberately zero at extraction time (no test is executed during extraction,
+see the decisions below):
 
-- `Assertions` counted with a pytest regex (`(require|assert)\.`) instead of
-  Gomega assertions (`static-analysis.go`)
-- `HalsteadVolume` stubbed with a toy formula, `Maintainability` returns 0
-- `TestLinesOfCode` counts the whole file, not the test function
 - `RunTime`, `WaitTime`, `ReadCount`, `WriteCount`, `ContextSwitches`,
-  `MaxThreads`, `MaxChildren`, `MaxMemory` return 0 (no test execution during
-  extraction)
-- `CoveredLines`, `SourceCoveredLines`, `CoveredChanges` return 0
+  `MaxThreads`, `MaxChildren`, `MaxMemory`
+- `CoveredLines`, `SourceCoveredLines`, `CoveredChanges`
 
 Data source gap: [CNV-54576](https://redhat.atlassian.net/browse/CNV-54576)
 wants the flakiness value derived from the GCS flakefinder JSON files as a
@@ -87,27 +95,70 @@ main as `finalize-cannier-implementation`: dropped `extract-changed-tests`
 (errcheck on `Close`/`Write`, goimports grouping). Build, tests and lint are
 green.
 
-### Phase 1 – Feature extraction for real ([CNV-57883](https://redhat.atlassian.net/browse/CNV-57883))
+### Phase 1 – Feature extraction for real ([CNV-57883](https://redhat.atlassian.net/browse/CNV-57883)) (done)
 
-- [ ] Count Gomega assertions (`Expect`, `Should`, `To`, `NotTo`,
+- [x] Count Gomega assertions (`Expect`, `Should`, `To`, `NotTo`,
       `HaveOccurred`, `MatchError`, ...) on the test node
-- [ ] Compute `TestLinesOfCode`, `Assertions`, `CyclomaticComplexity`,
+- [x] Compute `TestLinesOfCode`, `Assertions`, `CyclomaticComplexity`,
       `ASTDepth` on the test's AST node only (`SourceTestDescriptor.Test()`
       exists, use it instead of the whole file)
-- [ ] Real `HalsteadVolume` per the standard operator/operand definition
-- [ ] Real `Maintainability` (classic MI formula)
-- [ ] Decide the source for the dynamic features: `RunTime` can come from the
+- [x] Real `HalsteadVolume` per the standard operator/operand definition
+- [x] Real `Maintainability` (classic MI formula)
+- [x] Decide the source for the dynamic features: `RunTime` can come from the
       per-test-results CSVs; for the rest pick the smallest sensible option
       (staying 0 and being dropped by Boruta is acceptable), document the
       decision here
-- [ ] Decide the fate of the coverage features (`CoveredChanges` needs
+- [x] Decide the fate of the coverage features (`CoveredChanges` needs
       `git log -L` over covered lines, expensive); v1 may drop them,
       documented here
-- [ ] Unit-test every extractor against fixtures like
+- [x] Unit-test every extractor against fixtures like
       `robots/cannier/cmd/testdata/cannier-featureset.json`
 
 Done when `cannier extract features` produces a fully populated feature set
 (every computable feature non-zero) for a real kubevirt e2e test.
+
+Verified 2026-12-29 against
+`kubevirt/tests/vmi_headless_test.go` ("...should connect to console"):
+all seven static features non-zero (assertions 1, cyclomatic complexity 1,
+test lines of code 6, external modules 8, AST depth 10, Halstead volume 96.6,
+maintainability 69.0), dynamic and coverage features zero by decision.
+
+### Phase 1 decisions (2026-12-29)
+
+- **Assertions** are calls to a gomega assertion entry point (`Expect`,
+  `ExpectWithOffset`, `Eventually`, `EventuallyWithOffset`, `Consistently`,
+  `ConsistentlyWithOffset`, `Ω`); one assertion per chain, matchers chained
+  to it do not count separately. The old pytest regex found zero assertions
+  in gomega-based tests.
+- **Per-test scoping**: every static feature is computed on the `It` AST
+  node; shared container code (`BeforeEach` etc.) is not part of the values.
+  This mirrors the per-test-case view of the paper.
+- **CyclomaticComplexity** follows the gocyclo decision-point definition
+  (if/for/range, case clauses incl. select, `&&`, `||`; the `switch` itself
+  does not count). The previous implementation double counted every switch.
+- **ExternalModules** counts non-standard-library imports of the test file.
+  The previous logic was inverted: it excluded github.com/golang.org and
+  counted the standard library. Go scopes imports to the file and the
+  compiler rejects unused imports, so file-level is the closest analog of
+  "modules used by the test case".
+- **HalsteadVolume** is `N * log2(n)` with a documented Go operator/operand
+  mapping (see `pkg/cannier/README.md`); function names count as operators,
+  their arguments as operands, punctuation does not count.
+- **Maintainability** is the classic SEI formula without the comment term,
+  scaled to 0..100, over the test node's volume, complexity and size.
+- **Dynamic features stay 0 at extraction time**: extraction never runs the
+  test, so `RunTime` reporting the elapsed extraction time and `MaxMemory`
+  reporting the extractor's own heap were actively wrong and are removed.
+  `RunTime` will be derived from the junit XML of the builds during dataset
+  generation (Phase 2) instead — correction of this plan's original
+  assumption: the per-test-results CSVs carry **no durations**, only pass and
+  fail per build. The remaining dynamic features would need OS level
+  instrumentation of a real test run; they stay 0 and are expected to be
+  dropped by Boruta feature selection.
+- **Coverage features are dropped for v1**: `CoveredLines` and
+  `SourceCoveredLines` need coverage instrumentation of the test execution in
+  the cluster, `CoveredChanges` additionally needs `git log -L` over the
+  covered lines. All three stay 0.
 
 ### Phase 2 – Model from real data ([CNV-54576](https://redhat.atlassian.net/browse/CNV-54576))
 
