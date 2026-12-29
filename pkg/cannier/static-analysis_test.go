@@ -179,6 +179,51 @@ import (
 			Expect(calculateHalsteadVolume(test.Test())).To(BeNumerically(">", 0))
 		})
 
+		It("calculates cyclomatic complexity from decision points", func() {
+			// one base + if + && + range + case + case
+			funcDecl, _, err := parseFuncBody(`func f(items []string, b bool) {
+	if b && len(items) > 0 {
+	}
+	for i := range items {
+		_ = i
+	}
+	switch {
+	case b:
+	case !b:
+	}
+}`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(calculateCyclomaticComplexity(funcDecl.Body)).To(BeEquivalentTo(6))
+		})
+
+		It("counts select cases as decision points", func() {
+			funcDecl, _, err := parseFuncBody(`func f(a, b chan int) {
+	select {
+	case <-a:
+	case <-b:
+	}
+}`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(calculateCyclomaticComplexity(funcDecl.Body)).To(BeEquivalentTo(3))
+		})
+
+		It("counts switch cases but not the switch itself", func() {
+			funcDecl, _, err := parseFuncBody(`func f(x string) {
+	switch x {
+	case "a":
+	case "b":
+	default:
+	}
+}`)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(calculateCyclomaticComplexity(funcDecl.Body)).To(BeEquivalentTo(4))
+		})
+
+		It("calculates the cyclomatic complexity of the test node", func() {
+			// one base + if + for
+			Expect(calculateCyclomaticComplexity(test.Test())).To(BeEquivalentTo(3))
+		})
+
 	})
 })
 

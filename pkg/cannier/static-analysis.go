@@ -134,14 +134,22 @@ func countAssertions(node ast.Node) int {
 	return count
 }
 
-// calculateCyclomaticComplexity calculates cyclomatic complexity.
+// calculateCyclomaticComplexity calculates the cyclomatic complexity of the
+// given node as one plus the number of decision points in its code, following
+// the definition of gocyclo: if, for and range statements, case clauses
+// (including the cases of a select statement) and the boolean operators && and
+// || each count as one decision point. The switch statement itself does not
+// count, only its cases do.
 func calculateCyclomaticComplexity(node ast.Node) int {
-	// TODO: replace with gocyclo call
 	complexity := 1
 	ast.Inspect(node, func(n ast.Node) bool {
-		switch n.(type) {
-		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.CaseClause:
+		switch expr := n.(type) {
+		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.CaseClause, *ast.CommClause:
 			complexity++
+		case *ast.BinaryExpr:
+			if expr.Op == token.LAND || expr.Op == token.LOR {
+				complexity++
+			}
 		}
 		return true
 	})
