@@ -224,6 +224,39 @@ import (
 			Expect(calculateCyclomaticComplexity(test.Test())).To(BeEquivalentTo(3))
 		})
 
+		It("calculates the maintainability index from volume, complexity and size", func() {
+			featureSet := &FeatureSet{HalsteadVolume: 100, CyclomaticComplexity: 10, TestLinesOfCode: 50}
+			err := calculateMaintainability(featureSet)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(featureSet.Maintainability).To(BeNumerically("~", 47.59, 0.01))
+		})
+
+		It("calculates a maintainability index of 100 for the smallest test", func() {
+			featureSet := &FeatureSet{HalsteadVolume: 1, CyclomaticComplexity: 0, TestLinesOfCode: 1}
+			err := calculateMaintainability(featureSet)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(featureSet.Maintainability).To(BeNumerically("~", 100.0, 0.01))
+		})
+
+		It("clamps the maintainability index of unmanageable tests at zero", func() {
+			featureSet := &FeatureSet{HalsteadVolume: 1e15, CyclomaticComplexity: 100000, TestLinesOfCode: 1e9}
+			err := calculateMaintainability(featureSet)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(featureSet.Maintainability).To(BeEquivalentTo(0))
+		})
+
+		It("calculates a maintainability index greater zero on the test node features", func() {
+			featureSet := &FeatureSet{
+				HalsteadVolume:       calculateHalsteadVolume(test.Test()),
+				CyclomaticComplexity: calculateCyclomaticComplexity(test.Test()),
+				TestLinesOfCode:      countLinesOfCode(test.Test(), test.FileSet()),
+			}
+			err := calculateMaintainability(featureSet)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(featureSet.Maintainability).To(BeNumerically(">", 0))
+			Expect(featureSet.Maintainability).To(BeNumerically("<=", 100))
+		})
+
 	})
 })
 

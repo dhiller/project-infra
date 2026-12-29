@@ -56,10 +56,19 @@ func getStaticAnalysisExtractors(test *ginkgo.SourceTestDescriptor) ([]featureEx
 	}, nil
 }
 
-// calculateMaintainability calculates FeatureSet.Maintainability
-// TODO: stubbed
+// calculateMaintainability calculates the maintainability index of the test
+// code from the already extracted features, using the classic SEI formula
+// without the comment term: MI = 171 - 5.2*ln(V) - 0.23*CC - 16.2*ln(LOC),
+// with V the Halstead volume, CC the cyclomatic complexity and LOC the lines
+// of code of the test. The result is scaled to the range 0 to 100 and clamped
+// at 0. V and LOC are clamped to at least 1 to keep the logarithm defined.
+// This extractor must run after the ones filling HalsteadVolume,
+// CyclomaticComplexity and TestLinesOfCode.
 func calculateMaintainability(featureSet *FeatureSet) error {
-	featureSet.Maintainability = 0.0
+	volume := math.Max(featureSet.HalsteadVolume, 1)
+	linesOfCode := math.Max(float64(featureSet.TestLinesOfCode), 1)
+	maintainabilityIndex := 171 - 5.2*math.Log(volume) - 0.23*float64(featureSet.CyclomaticComplexity) - 16.2*math.Log(linesOfCode)
+	featureSet.Maintainability = math.Max(maintainabilityIndex*100/171, 0)
 	return nil
 }
 
