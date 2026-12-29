@@ -109,6 +109,28 @@ var _ = Describe("static analysis", func() {
 			Expect(countLinesOfCode(funcDecl.Body, fileSet)).To(BeEquivalentTo(4))
 		})
 
+		It("counts only non-standard imports as external modules", func() {
+			file, err := parser.ParseFile(token.NewFileSet(), "test.go", `package test
+
+import (
+	"fmt"
+	"go/ast"
+
+	"github.com/onsi/gomega"
+	"k8s.io/apimachinery/pkg/api/resource"
+	"kubevirt.io/project-infra/pkg/cannier"
+	"golang.org/x/text/width"
+)`, 0)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(countExternalModules(file)).To(BeEquivalentTo(4))
+		})
+
+		It("counts no external modules without imports", func() {
+			file, err := parser.ParseFile(token.NewFileSet(), "test.go", `package test`, 0)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(countExternalModules(file)).To(BeEquivalentTo(0))
+		})
+
 	})
 })
 

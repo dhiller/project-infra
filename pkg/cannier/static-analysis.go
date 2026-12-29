@@ -148,18 +148,29 @@ func calculateCyclomaticComplexity(node ast.Node) int {
 	return complexity
 }
 
-// countExternalModules counts non-standard library imports.
+// countExternalModules counts the imports of the test file that do not belong
+// to the Go standard library. Go scopes imports to the file, so the file's
+// imports are the closest analog of the modules the test case uses.
 func countExternalModules(node ast.Node) int {
 	count := 0
 	ast.Inspect(node, func(n ast.Node) bool {
 		if imp, ok := n.(*ast.ImportSpec); ok {
-			if !strings.Contains(imp.Path.Value, "golang.org") && !strings.Contains(imp.Path.Value, "github.com") {
+			if isExternalModule(strings.Trim(imp.Path.Value, `"`)) {
 				count++
 			}
 		}
 		return true
 	})
 	return count
+}
+
+// isExternalModule reports whether the import path belongs to a module outside
+// the Go standard library. Standard library paths like "fmt" or "go/ast" have
+// a first path element without a dot, module paths like
+// "github.com/onsi/gomega" or "k8s.io/apimachinery" do.
+func isExternalModule(importPath string) bool {
+	firstSegment, _, _ := strings.Cut(importPath, "/")
+	return strings.Contains(firstSegment, ".")
 }
 
 // calculateHalsteadVolume calculates Halstead volume
