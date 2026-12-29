@@ -61,6 +61,7 @@ type SourceTestDescriptor struct {
 	testID      string
 	filename    string
 	fileCode    string
+	fileSet     *token.FileSet
 	file        *ast.File
 	outlineNode *Node
 	testNode    *ast.CallExpr
@@ -76,6 +77,10 @@ func (t *SourceTestDescriptor) Filename() string {
 
 func (t *SourceTestDescriptor) FileCode() string {
 	return t.fileCode
+}
+
+func (t *SourceTestDescriptor) FileSet() *token.FileSet {
+	return t.fileSet
 }
 
 func (t *SourceTestDescriptor) File() *ast.File {
@@ -127,8 +132,8 @@ func (t *SourceTestDescriptor) initContent() (err error) {
 }
 
 func (t *SourceTestDescriptor) initFile() (err error) {
-	fs := token.NewFileSet()
-	t.file, err = parser.ParseFile(fs, t.Filename(), nil, parser.ParseComments)
+	t.fileSet = token.NewFileSet()
+	t.file, err = parser.ParseFile(t.fileSet, t.Filename(), nil, parser.ParseComments)
 	return
 }
 

@@ -54,6 +54,16 @@ var _ = Describe("new test descriptor", func() {
 			Expect(test.File()).ToNot(BeNil())
 		})
 
+		It("initializes file set", func() {
+			Expect(test.FileSet()).ToNot(BeNil())
+		})
+
+		It("resolves test node positions in the file set", func() {
+			position := test.FileSet().Position(test.Test().Pos())
+			Expect(position.Filename).To(BeEquivalentTo("testdata/simple_test.go"))
+			Expect(position.Line).To(BeEquivalentTo(39))
+		})
+
 		It("initializes test outline node", func() {
 			Expect(test.OutlineNode()).ToNot(BeNil())
 		})
