@@ -67,4 +67,22 @@ The dynamic features (1, 2, 3, 4, 5, 9, 10, 11) and the coverage features (6,
 decisions where their real values come from are recorded in
 [robots/cannier/PLAN.md](../../robots/cannier/PLAN.md).
 
+## Flakiness value and labels
+
+`TestFlakiness` carries the observed flakiness of a test over an aggregation
+window: `Flakiness` is the share of failing executions, a value between 0
+(never failed) and 1 (always failing), from which the CANNIER class of the
+test is derived: never failed → Stable, failed on every execution → Unstable,
+everything in between → Flaky.
+
+`FlakinessFromReports` derives the values from the daily flakefinder JSON
+reports on GCS: the executions of a test are aggregated over all lanes and
+all reports of the covered time window, and skipped executions do not count.
+Please note that flakefinder reports only contain tests that failed at least
+once in the report window, and that the succeeded counts of a report only
+cover builds in which at least one test failed, so the derived value is an
+upper bound estimate. Tests that never failed in the window are not part of
+the reports at all and need a fallback source, see
+[robots/cannier/PLAN.md](../../robots/cannier/PLAN.md).
+
 [CANNIER]: https://www.gregorykapfhammer.com/download/research/papers/key/Parry2023-paper.pdf
