@@ -30,6 +30,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"kubevirt.io/project-infra/external-plugins/referee/metrics"
+	"kubevirt.io/project-infra/pkg/cannier"
 	"sigs.k8s.io/prow/pkg/interrupts"
 )
 
@@ -48,10 +49,12 @@ func (s *votingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	featureClasses := s.model.Vote(requestData.Features.AsFloatVector())
+	probabilities := s.model.Vote(requestData.Features.AsFloatVector())
+	classLabels := classLabelsForProbabilities(probabilities)
 	err = json.NewEncoder(w).Encode(ResponseData{
-		Classes:     featureClasses,
-		Description: "test",
+		ClassLabels:   classLabels,
+		Probabilities: probabilities,
+		Prediction:    predictionFromProbabilities(classLabels, probabilities),
 	})
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -61,6 +64,34 @@ func (s *votingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+}
+
+// classLabelsForProbabilities returns the class labels for the class probabilities of a vote of
+// the model, in the order of the probabilities
+func classLabelsForProbabilities(probabilities []float64) []string {
+	classLabels := cannier.TestLabels()
+	labels := classLabels[:]
+	if len(probabilities) < len(labels) {
+		labels = labels[:len(probabilities)]
+	}
+	return labels
+}
+
+// predictionFromProbabilities returns the class with the highest probability, a tie goes to the
+// first and therefore least flaky class
+func predictionFromProbabilities(classLabels []string, probabilities []float64) string {
+	if len(classLabels) == 0 {
+		return ""
+	}
+	prediction := classLabels[0]
+	leadingProbability := probabilities[0]
+	for i := 1; i < len(classLabels); i++ {
+		if probabilities[i] > leadingProbability {
+			leadingProbability = probabilities[i]
+			prediction = classLabels[i]
+		}
+	}
+	return prediction
 }
 
 var hostModelDataPath *string

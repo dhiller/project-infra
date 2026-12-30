@@ -38,9 +38,13 @@ type RequestData struct {
 	Features *cannier.FeatureSet `json:"features"`
 }
 
+// ResponseData is the prediction of the model for a feature set: the class probabilities of the
+// vote of the forest, the class labels in the order of the probabilities and the class with the
+// highest probability
 type ResponseData struct {
-	Classes     []float64 `json:"classes"`
-	Description string    `json:"description"`
+	ClassLabels   []string  `json:"class_labels"`
+	Probabilities []float64 `json:"probabilities"`
+	Prediction    string    `json:"prediction"`
 }
 
 type TestDataPool struct {

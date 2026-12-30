@@ -21,13 +21,12 @@ package cmd
 
 import (
 	"net/http"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"kubevirt.io/project-infra/pkg/cannier"
 )
-
-const sourceDataURL = "https://storage.googleapis.com/kubevirt-prow/reports/per-test-results/kubevirt/kubevirt/last-six-months/periodic-kubevirt-e2e-k8s-1.31-sig-compute.csv"
 
 // ModelTestDescriptor describes a test of the model dataset: the test name, its flakiness value
 // over the aggregation window and the CANNIER class derived from it
@@ -38,39 +37,35 @@ type ModelTestDescriptor struct {
 // generateClassesCmd represents the classes command
 var generateClassesCmd = &cobra.Command{
 	Use:   "classes",
-	Short: "A brief description of your command",
-	Long: `A longer description that spans multiple lines and likely contains examples
-and usage of using your command. For example:
+	Short: "generates the classes of the model from the per-test flakiness data",
+	Long: `generates the classes of the model from the per-test flakiness data
 
-Cobra is a CLI library for Go that empowers applications.
-This application is a tool to generate the needed files
-to quickly create a Cobra application.`,
+The flakefinder reports of the last days-in-the-past days are the primary data
+source, the per-test-results documents at the source-data-urls are the fallback
+for the tests that the reports do not cover: the reports only contain the tests
+that failed at least once in the covered time window, so the classes of the
+tests that never failed come from the fallback.
+
+The classes follow the CANNIER method: a test that never failed is Stable, a
+test that failed on every execution is Unstable, everything in between is
+Flaky.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// generate classes for categorization of the model for later usage
-		var records [][]string
-		for _, url := range perTestExecutionCSVLinks {
-			sourceRecords, err := ExtractSourceRecords(http.DefaultClient, url)
-			if err != nil {
-				return err
-			}
-			records = append(records, sourceRecords...)
-		}
-
-		descriptors, err := ModelTestDescriptorsFromRecords(records)
+		descriptors, err := ModelTestDescriptors(http.DefaultClient, *generateOrg, *generateRepo, *generateDaysInThePast, *generateSourceDataURLs, time.Now())
 		if err != nil {
 			return err
 		}
 
 		counters := make(map[cannier.TestLabel]int)
 		for _, descriptor := range descriptors {
-			if _, ok := counters[descriptor.Label]; !ok {
-				counters[descriptor.Label] = 0
-			}
 			counters[descriptor.Label]++
 		}
 
-		for testLabel, counter := range counters {
-			log.Infof("%d: %d", testLabel, counter)
+		log.Infof("derived the flakiness classes of %d tests", len(descriptors))
+		for i, testLabelName := range cannier.TestLabels() {
+			if counter, exists := counters[cannier.TestLabel(i)]; exists {
+				log.Infof("%s: %d", testLabelName, counter)
+			}
 		}
 
 		return nil
@@ -79,5 +74,4 @@ to quickly create a Cobra application.`,
 
 func init() {
 	generateCmd.AddCommand(generateClassesCmd)
-	generateClassesCmd.Flags().StringP("source-data-url", "u", sourceDataURL, "url for the source data document from per-test-execution in csv format")
 }

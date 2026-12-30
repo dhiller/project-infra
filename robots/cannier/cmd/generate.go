@@ -20,7 +20,16 @@
 package cmd
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
+)
+
+var (
+	generateOrg            *string
+	generateRepo           *string
+	generateDaysInThePast  *int
+	generateSourceDataURLs *[]string
 )
 
 var generateCmd = &cobra.Command{
@@ -31,4 +40,23 @@ var generateCmd = &cobra.Command{
 
 func init() {
 	rootCmd.AddCommand(generateCmd)
+	generateOrg = generateCmd.PersistentFlags().String("org", "kubevirt", "org of the repository whose test data is used")
+	generateRepo = generateCmd.PersistentFlags().String("repo", "kubevirt", "repository whose test data is used")
+	generateDaysInThePast = generateCmd.PersistentFlags().Int("days-in-the-past", 30, "number of days the flakefinder reports cover from which the flakiness values are derived")
+	generateSourceDataURLs = generateCmd.PersistentFlags().StringArray("source-data-url", perTestResultsCSVLinks(), "urls of the per-test-results documents in csv format that serve as the fallback data source")
+}
+
+// perTestResultsCSVLinks returns the urls of the per-test-results documents of all periodic
+// e2e lanes that exist for the last six months
+func perTestResultsCSVLinks() []string {
+	const sourceDataURLTemplate = "https://storage.googleapis.com/kubevirt-prow/reports/per-test-results/kubevirt/kubevirt/last-six-months/periodic-kubevirt-e2e-k8s-%s-sig-%s.csv"
+	kubernetesVersions := []string{"1.31", "1.32", "1.33", "1.34", "1.35", "1.36", "1.37"}
+	sigs := []string{"compute", "compute-migrations", "network", "operator", "storage"}
+	links := make([]string, 0, len(kubernetesVersions)*len(sigs))
+	for _, kubernetesVersion := range kubernetesVersions {
+		for _, sig := range sigs {
+			links = append(links, fmt.Sprintf(sourceDataURLTemplate, kubernetesVersion, sig))
+		}
+	}
+	return links
 }

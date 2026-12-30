@@ -32,14 +32,6 @@ import (
 	"kubevirt.io/project-infra/pkg/ginkgo"
 )
 
-var perTestExecutionCSVLinks = []string{
-	"https://storage.googleapis.com/kubevirt-prow/reports/per-test-results/kubevirt/kubevirt/last-six-months/periodic-kubevirt-e2e-k8s-1.31-sig-compute.csv",
-	"https://storage.googleapis.com/kubevirt-prow/reports/per-test-results/kubevirt/kubevirt/last-six-months/periodic-kubevirt-e2e-k8s-1.31-sig-storage.csv",
-	"https://storage.googleapis.com/kubevirt-prow/reports/per-test-results/kubevirt/kubevirt/last-six-months/periodic-kubevirt-e2e-k8s-1.31-sig-compute-migrations.csv",
-	"https://storage.googleapis.com/kubevirt-prow/reports/per-test-results/kubevirt/kubevirt/last-six-months/periodic-kubevirt-e2e-k8s-1.31-sig-operator.csv",
-	"https://storage.googleapis.com/kubevirt-prow/reports/per-test-results/kubevirt/kubevirt/last-six-months/periodic-kubevirt-e2e-k8s-1.31-sig-network.csv",
-}
-
 var (
 	testSourcePath       *string
 	outputBinaryFilepath *string
@@ -53,10 +45,12 @@ var generateModelCmd = &cobra.Command{
 	Short: "generate model generates the random forest model from a set of test cases",
 	Long: `generate model generates the random forest model from a set of test cases
 
-It determines categories from the set of data available via per-test-execution, 
-then uses the test names to extract the feature vectors, and then creates the 
-dataset for the model. It finally trains the model and stores the model as a 
-serialized blob to given path.`,
+It determines the classes of the tests from the per-test flakiness data: the
+flakefinder reports of the last days-in-the-past days are the primary data
+source, the per-test-results documents at the source-data-urls are the
+fallback for the tests that the reports do not cover. It then uses the test
+names to extract the feature vectors, creates the dataset for the model,
+trains the model and stores the model as a serialized blob to given path.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		modelLog := log.WithField("cmd", "model")
 
@@ -115,75 +109,63 @@ type DescriptorError struct {
 func GenerateModelData(modelLog *log.Entry) (*ModelData, error) {
 	modelLog.Infof("fetching test data")
 
-	// fetch tests from csv, attach file names, then extract feature vector
+	// determine the classes of the tests from the per-test flakiness data
+	descriptors, err := ModelTestDescriptors(http.DefaultClient, *generateOrg, *generateRepo, *generateDaysInThePast, *generateSourceDataURLs, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if *onlyTestSubset && len(descriptors) > 20 {
+		descriptors = descriptors[:20]
+	}
+
+	// attach file names, then extract the feature vectors
 	descriptorErrors := make([]DescriptorError, 0)
 	dataSourcesByName := make(map[string]TestDataPool)
-	for i, url := range perTestExecutionCSVLinks {
-		if *onlyTestSubset && i > 0 {
-			break
-		}
-		urlLog := modelLog.WithFields(log.Fields{
-			"index": i,
-			"url":   url,
-		})
-		urlLog.Infof("fetching test data")
-		records, err := ExtractSourceRecords(http.DefaultClient, url)
-		if err != nil {
-			return nil, err
-		}
-		descriptors, err := ModelTestDescriptorsFromRecords(records)
-		if err != nil {
-			return nil, err
-		}
-		for k, descriptor := range descriptors {
-			if *onlyTestSubset && k > 20 {
-				break
+	for _, descriptor := range descriptors {
+		logTest := modelLog.WithField("test", descriptor.Name)
+		if ginkgo.HasTestId(descriptor.Name) {
+			logTest.Infof("fetching data for test %q by id", descriptor.Name)
+			testFileName, err := ginkgo.FindTestFileById(descriptor.Name, *testSourcePath)
+			if err != nil {
+				descriptorErrors = append(descriptorErrors, DescriptorError{descriptor.Name, err})
+				continue
 			}
-			logTest := urlLog.WithField("test", descriptor.Name)
-			if ginkgo.HasTestId(descriptor.Name) {
-				logTest.Infof("fetching data for test %q by id", descriptor.Name)
-				testFileName, err := ginkgo.FindTestFileById(descriptor.Name, *testSourcePath)
-				if err != nil {
-					descriptorErrors = append(descriptorErrors, DescriptorError{descriptor.Name, err})
-					continue
-				}
-				testDescriptor, err := ginkgo.NewTestDescriptorForID(descriptor.Name, testFileName)
-				if err != nil {
-					descriptorErrors = append(descriptorErrors, DescriptorError{descriptor.Name, err})
-					continue
-				}
-				logTest.Infof("extracting feature vector for test %q", descriptor.Name)
-				features, err := cannier.ExtractFeatures(testDescriptor)
-				if err != nil {
-					return nil, err
-				}
-				dataSourcesByName[descriptor.Name] = TestDataPool{
-					ModelTestDescriptor: descriptor,
-					testFileName:        testFileName,
-					Features:            features,
-				}
-			} else {
-				logTest.Infof("fetching data for test %q by name", descriptor.Name)
-				testFileName, err := ginkgo.FindTestFileByName(descriptor.Name, *testSourcePath)
-				if err != nil {
-					descriptorErrors = append(descriptorErrors, DescriptorError{descriptor.Name, err})
-					continue
-				}
-				testDescriptor, err := ginkgo.NewTestDescriptorForName(descriptor.Name, testFileName)
-				if err != nil {
-					descriptorErrors = append(descriptorErrors, DescriptorError{descriptor.Name, err})
-					continue
-				}
-				logTest.Infof("extracting feature vector for test %q", descriptor.Name)
-				features, err := cannier.ExtractFeatures(testDescriptor)
-				if err != nil {
-					return nil, err
-				}
-				dataSourcesByName[descriptor.Name] = TestDataPool{
-					ModelTestDescriptor: descriptor,
-					testFileName:        testFileName,
-					Features:            features,
-				}
+			testDescriptor, err := ginkgo.NewTestDescriptorForID(descriptor.Name, testFileName)
+			if err != nil {
+				descriptorErrors = append(descriptorErrors, DescriptorError{descriptor.Name, err})
+				continue
+			}
+			logTest.Infof("extracting feature vector for test %q", descriptor.Name)
+			features, err := cannier.ExtractFeatures(testDescriptor)
+			if err != nil {
+				return nil, err
+			}
+			dataSourcesByName[descriptor.Name] = TestDataPool{
+				ModelTestDescriptor: descriptor,
+				testFileName:        testFileName,
+				Features:            features,
+			}
+		} else {
+			logTest.Infof("fetching data for test %q by name", descriptor.Name)
+			testFileName, err := ginkgo.FindTestFileByName(descriptor.Name, *testSourcePath)
+			if err != nil {
+				descriptorErrors = append(descriptorErrors, DescriptorError{descriptor.Name, err})
+				continue
+			}
+			testDescriptor, err := ginkgo.NewTestDescriptorForName(descriptor.Name, testFileName)
+			if err != nil {
+				descriptorErrors = append(descriptorErrors, DescriptorError{descriptor.Name, err})
+				continue
+			}
+			logTest.Infof("extracting feature vector for test %q", descriptor.Name)
+			features, err := cannier.ExtractFeatures(testDescriptor)
+			if err != nil {
+				return nil, err
+			}
+			dataSourcesByName[descriptor.Name] = TestDataPool{
+				ModelTestDescriptor: descriptor,
+				testFileName:        testFileName,
+				Features:            features,
 			}
 		}
 	}
