@@ -42,7 +42,7 @@ Acceptance criteria (verbatim from the epic):
 | Make rerun boundaries configurable | [CNV-54579](https://redhat.atlassian.net/browse/CNV-54579) | open |
 | FOSDEM 2025 talk | [CNV-54583](https://redhat.atlassian.net/browse/CNV-54583) | closed |
 
-## Current state (2026-12-29, after Phase 1)
+## Current state (2026-12-30, Phase 2 in progress)
 
 Working:
 
@@ -58,13 +58,18 @@ Working:
   `HalsteadVolume` and `Maintainability` are computed on the test node only
 - `ExternalModules` counts the non-standard-library imports of the test file
   (Go scopes imports to the file)
+- `pkg/cannier` – `TestFlakiness` with the per-test flakiness value between 0
+  and 1 and the CANNIER class derived from it, `FlakinessFromReports`
+  aggregates the per lane execution counts of the flakefinder JSON reports
 - `robots/cannier` – CLI with `extract features`, `generate classes`,
   `generate model`, `host model`
-- `generate classes` labels tests from per-test-results CSVs on GCS:
-  0% failure rate → Stable, <100% → Flaky, 100% → Unstable
-- `generate model` trains a random forest (`malaschitz/randomForest`) with
-  Boruta feature selection and stores the dataset as YAML
-- `host model` serves `POST /` (feature set → class votes) and `GET /stats`
+- `generate classes`/`generate model` label the tests from the per-test
+  flakiness data: the flakefinder reports of the last days are the primary
+  source, the per-test-results CSVs are the fallback for the tests that the
+  reports do not cover (see the Phase 2 decisions below)
+- `host model` answers `POST /` with the class probabilities of the vote, the
+  class labels and the predicted class, `GET /stats` with the dataset
+  statistics
 - `images/cannier/Containerfile` builds the CLI image
 - `pkg/ginkgo/test-descriptor.go` resolves a ginkgo test to its AST node via
   the ginkgo outline (dry-run) and exposes the `token.FileSet` for
@@ -81,8 +86,9 @@ see the decisions below):
 
 Data source gap: [CNV-54576](https://redhat.atlassian.net/browse/CNV-54576)
 wants the flakiness value derived from the GCS flakefinder JSON files as a
-value between 0 and 1; the current code reads per-test-results CSVs and uses
-three classes.
+value between 0 and 1 — done, see the Phase 2 decisions below. The per-test
+flakiness values now come from the flakefinder reports, the per-test-results
+CSVs are the fallback.
 
 ## Phases
 
@@ -162,12 +168,12 @@ maintainability 69.0), dynamic and coverage features zero by decision.
 
 ### Phase 2 – Model from real data ([CNV-54576](https://redhat.atlassian.net/browse/CNV-54576))
 
-- [ ] Read the flakefinder JSON reports from GCS
+- [x] Read the flakefinder JSON reports from GCS
       (`storage.googleapis.com/kubevirt-prow/reports/flakefinder/...`),
       optionally keep the per-test-results CSVs as a fallback
-- [ ] Derive a flakiness value between 0 (never failed) and 1 (always
+- [x] Derive a flakiness value between 0 (never failed) and 1 (always
       failing) per test and time window
-- [ ] Rebuild the dataset with real features from Phase 1; keep the
+- [x] Rebuild the dataset with real features from Phase 1; keep the
       Stable/Flaky/Unstable classes for the forest and expose the class
       probabilities as the prediction value
 - [ ] Cross-validate (train/test split), report accuracy/precision/recall per
@@ -177,6 +183,59 @@ maintainability 69.0), dynamic and coverage features zero by decision.
 
 Done when `cannier generate model` produces a model artifact plus metrics
 from real data and `cannier host model` serves predictions from it.
+
+Verified 2026-12-30 against the live data: `generate classes` with the
+default 30-day window labels 2205 tests (875 Stable, 1274 Flaky, 56
+Unstable), a 7-day window labels 2196 tests (915/1262/19). `generate model
+--test-subset` labels, extracts features, trains and stores a dataset from
+the first 20 tests and `host model` serves it:
+`{"class_labels":["Stable","Flaky"],"probabilities":[0,1],"prediction":"Flaky"}`.
+
+### Phase 2 decisions (2026-12-30)
+
+- **The flakefinder 024h reports are the primary data source**: the daily
+  reports add up to a configurable time window without overlap
+  (`--days-in-the-past`, default 30). They cover all current lanes including
+  the presubmits, so the value reflects the pre-merge situation the model is
+  for. A day without a report is skipped with a warning, so a single outage
+  leaves the window intact; only when no report at all can be fetched the
+  run fails. `--days-in-the-past 0` falls back to the CSVs only.
+- **The per-test-results CSVs are the fallback**: the reports only contain
+  the tests that failed at least once in the window, so the reports alone
+  cannot produce the Stable class. The fallback provides the tests that
+  never failed, over the six-month window of the per-test-results documents.
+  A test with data from both sources gets the value of the reports — the
+  recent window wins over the six-month history. The default of
+  `--source-data-url` is all last-six-months periodic e2e lanes (k8s
+  1.31–1.37, all sigs) instead of the previously hardcoded stale k8s 1.31
+  lanes.
+- **Flakiness value**: `failed / (succeeded + failed)` per test, aggregated
+  over all lanes and all reports of the window. Classes from the counts:
+  never failed → Stable, failed on every execution → Unstable, in between →
+  Flaky. Skipped executions never count in either source, tests without
+  executions are left out (no evidence).
+- **Known bias, accepted for v1**: the succeeded counts of a report only
+  cover builds in which at least one test failed, so the value is an upper
+  bound estimate for the tests in the reports (documented in
+  `pkg/cannier/README.md`). The bias pushes tests towards Flaky/Unstable,
+  which is the safe direction for the pre-merge rerun decision.
+- **Test names are aggregated by their normalized form**
+  (`flakefinder.NormalizeTestName`), so the counts of a quarantined test and
+  its non-quarantined variant end up on the same entry; the raw name is kept
+  for the source lookup.
+- **`ModelTestDescriptorsFromRecords` aggregates per test** across all lanes
+  now: previously each CSV row became its own descriptor, so a test on
+  several lanes produced several labels and the dataset kept an arbitrary
+  one. Now the executions are summed up per test first.
+- **`host model` exposes the probabilities**: the response carries the class
+  probabilities of the vote together with the class labels and the predicted
+  class; a tie goes to the first and therefore least flaky class. The
+  probabilities are the shares of the trees voting per class, which is what
+  Phase 4 needs for the configurable rerun boundaries.
+- **The dataset artifact stays class-only for now** (`x_data`/`y_data`): the
+  per-test flakiness values live on the descriptors during generation. When
+  Phase 4 needs the values at serving time, the dataset schema can be
+  extended — rejected for now to keep the artifact small.
 
 ### Phase 3 – Deployment ([CNV-54577](https://redhat.atlassian.net/browse/CNV-54577))
 
