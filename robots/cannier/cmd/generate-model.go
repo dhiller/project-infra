@@ -22,6 +22,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"time"
 
@@ -126,7 +127,7 @@ func GenerateModelData(modelLog *log.Entry) (*ModelData, error) {
 			"url":   url,
 		})
 		urlLog.Infof("fetching test data")
-		records, err := ExtractSourceRecords(url)
+		records, err := ExtractSourceRecords(http.DefaultClient, url)
 		if err != nil {
 			return nil, err
 		}

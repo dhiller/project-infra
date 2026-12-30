@@ -1,0 +1,6 @@
+test-name,number-of-executions,number-of-failures
+"[sig-compute] a stable test",10,0
+"[sig-compute] a stable test",5,0
+"[sig-compute] a flaky test",100,0
+"[sig-compute] an unstable test",2,2
+"[sig-compute] a skipped test",0,0

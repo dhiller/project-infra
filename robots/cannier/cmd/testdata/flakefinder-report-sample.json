@@ -1,0 +1,38 @@
+{
+  "startOfReport": "2026-12-29T01:00:00Z",
+  "endOfReport": "2026-12-30T01:00:00Z",
+  "org": "kubevirt",
+  "repo": "kubevirt",
+  "headers": ["periodic-kubevirt-e2e-k8s-1.37-sig-compute"],
+  "tests": ["[sig-compute] a flaky test"],
+  "data": {
+    "[sig-compute] a flaky test": {
+      "periodic-kubevirt-e2e-k8s-1.37-sig-compute": {
+        "succeeded": 3,
+        "skipped": 1,
+        "failed": 1,
+        "severity": "yellow",
+        "jobs": [
+          {
+            "buildNumber": 1,
+            "severity": "red",
+            "pr": 0,
+            "batchPRs": null,
+            "job": "periodic-kubevirt-e2e-k8s-1.37-sig-compute",
+            "commitID": ""
+          },
+          {
+            "buildNumber": 2,
+            "severity": "green",
+            "pr": 0,
+            "batchPRs": null,
+            "job": "periodic-kubevirt-e2e-k8s-1.37-sig-compute",
+            "commitID": ""
+          }
+        ],
+        "nonDeterministic": true
+      }
+    }
+  },
+  "prNumbers": []
+}
